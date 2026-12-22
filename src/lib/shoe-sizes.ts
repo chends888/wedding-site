@@ -89,13 +89,14 @@ const REGION_SIZE_CODE = /^(EU|BR)(\d+)$/
  * - Adult sizes are SIZE_TABLE, stored with a BR prefix. The US label on that
  *   chart is the gender marker: W is female, M is male. BR33 is women-only
  *   (5W). BR43 and BR45 are men-only. BR35–BR41 list both (for example
- *   "6W / 5M"), so that guest counts in female and in male.
+ *   "6W / 5M"). Those overlapping sizes stay out of Female and Male so one
+ *   guest is never counted in both columns. The guest still counts in Total.
  * - Legacy EU/BR integers that are labeled in admin but not offered on the
  *   form follow the same chart. Any other EU code is a child shoe. A BR
  *   number is matched against the adult BR ranges (33/34, 35/36, …).
  *
- * Total is always the number of guests. For a size that is both women's and
- * men's, female + male is larger than total.
+ * Total is always the number of guests. Child + Female + Male can be smaller
+ * than Total when some guests picked an overlapping adult size.
  */
 export function shoeSizeBuckets(code: string): ShoeSizeBucket[] {
   if (CHILDREN_SIZE_TABLE.some((size) => size.value === code)) return ['child']
@@ -115,10 +116,11 @@ export function shoeSizeBuckets(code: string): ShoeSizeBucket[] {
 }
 
 function bucketsFromUsLabel(us: string): Array<'female' | 'male'> {
-  const buckets: Array<'female' | 'male'> = []
-  if (US_WOMEN.test(us)) buckets.push('female')
-  if (US_MEN.test(us)) buckets.push('male')
-  return buckets
+  const women = US_WOMEN.test(us)
+  const men = US_MEN.test(us)
+  if (women && !men) return ['female']
+  if (men && !women) return ['male']
+  return []
 }
 
 function brRangeIncludes(brLabel: string, brNumber: number): boolean {
