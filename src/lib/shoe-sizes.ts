@@ -86,11 +86,11 @@ export type ShoeSizeGuest = {
  * Which summary column a confirmed guest belongs to.
  *
  * Size codes are not a sex marker. Child guests stay in Child shoes.
- * Adults count as Female or Male only from the sex recorded on the guest
- * list. An adult with no recorded sex stays in Total only.
+ * Adults count as Female or Male only from the stored sex on the guest.
+ * An adult with no stored sex stays in Total only.
  *
  * Total is always the number of guests. Child + Female + Male can be smaller
- * than Total when some adults have no recorded sex.
+ * than Total when some adults have no stored sex.
  */
 export function shoeSizeBucket(guest: Pick<ShoeSizeGuest, 'is_child' | 'sex'>): ShoeSizeBucket | null {
   if (guest.is_child) return 'child'
