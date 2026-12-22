@@ -76,61 +76,33 @@ export type ShoeSizeCounts = {
   total: number
 }
 
-const US_WOMEN = /\d+\s*W/
-const US_MEN = /\d+\s*M/
-const REGION_SIZE_CODE = /^(EU|BR)(\d+)$/
+export type ShoeSizeGuest = {
+  shoe_size: string
+  is_child: boolean
+  sex: 'female' | 'male' | null
+}
 
 /**
- * Which summary columns a stored size code belongs to.
+ * Which summary column a confirmed guest belongs to.
  *
- * RSVPs do not record gender. One stored code is the whole split:
- * - Kids sizes are CHILDREN_SIZE_TABLE and are stored with an EU prefix
- *   (EU17 … EU33). Those count as child shoes. EU33 is the kids BR 33/34.
- * - Adult sizes are SIZE_TABLE, stored with a BR prefix. The US label on that
- *   chart is the gender marker: W is female, M is male. BR33 is women-only
- *   (5W). BR43 and BR45 are men-only. BR35–BR41 list both (for example
- *   "6W / 5M"). Those overlapping sizes stay out of Female and Male so one
- *   guest is never counted in both columns. The guest still counts in Total.
- * - Legacy EU/BR integers that are labeled in admin but not offered on the
- *   form follow the same chart. Any other EU code is a child shoe. A BR
- *   number is matched against the adult BR ranges (33/34, 35/36, …).
+ * Size codes are not a sex marker. Child guests stay in Child shoes.
+ * Adults count as Female or Male only from the sex recorded on the guest
+ * list. An adult with no recorded sex stays in Total only.
  *
  * Total is always the number of guests. Child + Female + Male can be smaller
- * than Total when some guests picked an overlapping adult size.
+ * than Total when some adults have no recorded sex.
  */
-export function shoeSizeBuckets(code: string): ShoeSizeBucket[] {
-  if (CHILDREN_SIZE_TABLE.some((size) => size.value === code)) return ['child']
-
-  const adult = SIZE_TABLE.find((size) => size.value === code)
-  if (adult) return bucketsFromUsLabel(adult.US)
-
-  const region = REGION_SIZE_CODE.exec(code)
-  if (!region) return []
-
-  const [, system, digits] = region
-  if (system === 'EU') return ['child']
-
-  const brNumber = Number(digits)
-  const match = SIZE_TABLE.find((size) => brRangeIncludes(size.BR, brNumber))
-  return match ? bucketsFromUsLabel(match.US) : []
+export function shoeSizeBucket(guest: Pick<ShoeSizeGuest, 'is_child' | 'sex'>): ShoeSizeBucket | null {
+  if (guest.is_child) return 'child'
+  if (guest.sex === 'female' || guest.sex === 'male') return guest.sex
+  return null
 }
 
-function bucketsFromUsLabel(us: string): Array<'female' | 'male'> {
-  const women = US_WOMEN.test(us)
-  const men = US_MEN.test(us)
-  if (women && !men) return ['female']
-  if (men && !women) return ['male']
-  return []
-}
-
-function brRangeIncludes(brLabel: string, brNumber: number): boolean {
-  return [...brLabel.matchAll(/\d+/g)].some((match) => Number(match[0]) === brNumber)
-}
-
-export function summarizeShoeSizes(codes: string[]): ShoeSizeCounts[] {
+export function summarizeShoeSizes(guests: ShoeSizeGuest[]): ShoeSizeCounts[] {
   const byCode = new Map<string, ShoeSizeCounts>()
 
-  for (const code of codes) {
+  for (const guest of guests) {
+    const code = guest.shoe_size
     if (!code) continue
     let row = byCode.get(code)
     if (!row) {
@@ -138,7 +110,8 @@ export function summarizeShoeSizes(codes: string[]): ShoeSizeCounts[] {
       byCode.set(code, row)
     }
     row.total += 1
-    for (const bucket of shoeSizeBuckets(code)) row[bucket] += 1
+    const bucket = shoeSizeBucket(guest)
+    if (bucket) row[bucket] += 1
   }
 
   return [...byCode.values()].sort((a, b) => compareShoeSizeCounts(a, b, 'size', 'asc'))
