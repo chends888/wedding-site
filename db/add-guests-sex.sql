@@ -1,8 +1,9 @@
--- Record each guest's sex on the guest list.
+-- Store each guest's sex on guests.sex.
 -- Apply this on the live Supabase database. The app repo cannot change
 -- the hosted schema by itself.
 --
--- Existing rows stay NULL until an admin sets Female or Male on /admin.
+-- Existing rows stay NULL until sex is set in the database.
+-- /admin reads guests.sex for the shoe summary and does not update it.
 -- The RSVP form does not collect sex.
 
 ALTER TABLE guests

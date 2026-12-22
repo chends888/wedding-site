@@ -1,18 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { isGuestSexInput, parseGuestSex } from '@/lib/guest-sex'
+import { parseGuestSex } from '@/lib/guest-sex'
 import { supabaseAdmin } from '@/lib/supabase'
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD
-
-function unauthorized() {
-  return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-}
 
 export async function GET(request: NextRequest) {
   const password = request.nextUrl.searchParams.get('password')
 
   if (password !== ADMIN_PASSWORD) {
-    return unauthorized()
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   const { data: families, error: familiesError } = await supabaseAdmin
@@ -49,33 +45,4 @@ export async function GET(request: NextRequest) {
     rsvps,
     families,
   })
-}
-
-export async function POST(request: NextRequest) {
-  const { password, guestId, sex } = await request.json()
-
-  if (password !== ADMIN_PASSWORD) {
-    return unauthorized()
-  }
-
-  if (!guestId || !isGuestSexInput(sex)) {
-    return NextResponse.json({ error: 'Invalid data' }, { status: 400 })
-  }
-
-  const { data, error } = await supabaseAdmin
-    .from('guests')
-    .update({ sex })
-    .eq('id', guestId)
-    .select('id, sex')
-    .maybeSingle()
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-
-  if (!data) {
-    return NextResponse.json({ error: 'Guest not found' }, { status: 404 })
-  }
-
-  return NextResponse.json({ ok: true, guest: { id: data.id, sex: parseGuestSex(data.sex) } })
 }
