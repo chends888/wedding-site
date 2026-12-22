@@ -9,6 +9,7 @@ import MetricDropdown from '@/components/MetricDropdown'
 import Divider from '@/components/Divider'
 import PokeballBurst from '@/components/PokeballBurst'
 import { CHILDREN_SIZE_TABLE, SIZE_TABLE, type SizeSystem } from '@/lib/shoe-sizes'
+import { buildRsvpSaveBody, createGuestSaveQueue, type MemberRsvp } from '@/lib/rsvp-save'
 
 
 type Guest = {
@@ -16,12 +17,6 @@ type Guest = {
   name: string
   language: 'pt' | 'en'
   members: { id: string; name: string; is_child: boolean }[]
-}
-
-type MemberRsvp = {
-  confirmed: boolean | null
-  shoe_size: string
-  age_range: string
 }
 
 type RsvpState = Record<string, MemberRsvp>
@@ -175,6 +170,8 @@ export default function HomePage() {
   const [copied, setCopied] = useState(false)
   const router = useRouter()
   const autoSaveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const rsvpRef = useRef<RsvpState>({})
+  const enqueueGuestSave = useRef(createGuestSaveQueue()).current
   const [collapsing, setCollapsing] = useState<Record<string, boolean>>({})
   const [modalVisible, setModalVisible] = useState(false)
   const [modalContent, setModalContent] = useState<GiftModal>(null)
@@ -231,7 +228,7 @@ export default function HomePage() {
     const handleBeforeUnload = () => { if (guest) autoSaveAll() }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [guest, rsvp])
+  }, [guest])
 
   useEffect(() => {
     const weddingDate = new Date('2027-06-19T22:00:00Z')
@@ -263,37 +260,42 @@ export default function HomePage() {
         age_range: found?.age_range || '',
       }
     }
+    rsvpRef.current = state
     setRsvp(state)
   }
 
-  async function saveMember(guestId: string, data: MemberRsvp) {
-    if (data.confirmed === null) return
+  async function saveMember(guestId: string) {
+    const data = rsvpRef.current[guestId]
+    if (!data) return
+    const body = buildRsvpSaveBody(guestId, data)
+    if (!body) return
     await fetch('/api/rsvp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        guestId,
-        confirmed: data.confirmed,
-        shoe_size: data.shoe_size || null,
-        age_range: data.age_range || null,
-      }),
+      body: JSON.stringify(body),
     })
   }
 
-  function autoSaveAll() {
-    for (const [id, data] of Object.entries(rsvp)) saveMember(id, data)
+  function queueSave(guestId: string) {
+    return enqueueGuestSave(guestId, () => saveMember(guestId))
   }
 
-  function scheduleAutoSave(guestId: string, data: MemberRsvp) {
+  function autoSaveAll() {
+    for (const id of Object.keys(rsvpRef.current)) queueSave(id)
+  }
+
+  function scheduleAutoSave(guestId: string) {
     if (autoSaveTimers.current[guestId]) clearTimeout(autoSaveTimers.current[guestId])
-    autoSaveTimers.current[guestId] = setTimeout(() => saveMember(guestId, data), 1000)
+    autoSaveTimers.current[guestId] = setTimeout(() => queueSave(guestId), 1000)
   }
 
   function updateMember(guestId: string, updates: Partial<MemberRsvp>) {
     setRsvp((prev) => {
       const updated = { ...prev[guestId], ...updates }
-      scheduleAutoSave(guestId, updated)
-      return { ...prev, [guestId]: updated }
+      const next = { ...prev, [guestId]: updated }
+      rsvpRef.current = next
+      scheduleAutoSave(guestId)
+      return next
     })
   }
 
