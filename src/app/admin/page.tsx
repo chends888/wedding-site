@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef } from 'react'
+import { parseGuestSex, type GuestSex } from '@/lib/guest-sex'
 import { brShoeSizeLabel, compareShoeSizeCounts, summarizeShoeSizes, type ShoeSizeSortColumn } from '@/lib/shoe-sizes'
 
 type Guest = {
@@ -8,6 +9,8 @@ type Guest = {
   name: string
   phone: string | null
   family_id: string | null
+  is_child: boolean
+  sex: GuestSex | null
 }
 
 type Rsvp = {
@@ -19,10 +22,13 @@ type Rsvp = {
 }
 
 type Row = {
+  id: string
   name: string
   phone: string
   family: string
   confirmed: string
+  sex: GuestSex | null
+  is_child: boolean
   shoe_size: string | null
   age_range: string | null
   updated_at: string
@@ -30,10 +36,13 @@ type Row = {
 
 export default function AdminPage() {
   const [password, setPassword] = useState('')
+  const [adminPassword, setAdminPassword] = useState('')
   const [rows, setRows] = useState<Row[]>([])
   const [error, setError] = useState('')
+  const [sexError, setSexError] = useState('')
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [savingSexId, setSavingSexId] = useState<string | null>(null)
   const [sortCol, setSortCol] = useState<keyof Row>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [sizeSortCol, setSizeSortCol] = useState<ShoeSizeSortColumn>('size')
@@ -59,8 +68,8 @@ export default function AdminPage() {
   }
 
   const sortedRows = [...rows].sort((a, b) => {
-    const valA = (a[sortCol] ?? '').toLowerCase()
-    const valB = (b[sortCol] ?? '').toLowerCase()
+    const valA = String(a[sortCol] ?? '').toLowerCase()
+    const valB = String(b[sortCol] ?? '').toLowerCase()
     if (valA < valB) return sortDir === 'asc' ? -1 : 1
     if (valA > valB) return sortDir === 'asc' ? 1 : -1
     return 0
@@ -92,24 +101,50 @@ export default function AdminPage() {
     const processed: Row[] = guests.map((g: Guest) => {
       const rsvp = rsvps.find((r: Rsvp) => r.guest_id === g.id)
       return {
+        id: g.id,
         name: g.name,
         phone: g.phone || '-',
         family: g.family_id ? (familyMap[g.family_id] || '-') : '-',
         confirmed: rsvp === undefined ? 'Pending' : rsvp.confirmed ? 'Yes' : 'No',
+        sex: parseGuestSex(g.sex),
+        is_child: Boolean(g.is_child),
         shoe_size: rsvp?.shoe_size || null,
         age_range: rsvp?.age_range || null,
         updated_at: rsvp?.updated_at ? new Date(rsvp.updated_at).toLocaleDateString() : '-',
       }
     })
 
+    setAdminPassword(actualPassword)
     setRows(processed)
     setLoaded(true)
     setLoading(false)
   }
 
+  async function updateSex(guestId: string, value: string) {
+    const sex = value === '' ? null : parseGuestSex(value)
+    if (value !== '' && sex === null) return
+
+    setSavingSexId(guestId)
+    setSexError('')
+    const res = await fetch('/api/admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: adminPassword, guestId, sex }),
+    })
+
+    if (!res.ok) {
+      setSexError('Could not save sex')
+      setSavingSexId(null)
+      return
+    }
+
+    setRows((prev) => prev.map((row) => (row.id === guestId ? { ...row, sex } : row)))
+    setSavingSexId(null)
+  }
+
   function exportCsv() {
-    const headers = ['Name', 'Phone', 'Family', 'Confirmed', 'Shoe Size', 'Updated at']
-    const csvRows = [headers, ...rows.map((r) => [r.name, r.phone, r.family, r.confirmed, r.shoe_size ? brShoeSizeLabel(r.shoe_size) : '-', r.updated_at])]
+    const headers = ['Name', 'Phone', 'Family', 'Confirmed', 'Sex', 'Shoe Size', 'Updated at']
+    const csvRows = [headers, ...rows.map((r) => [r.name, r.phone, r.family, r.confirmed, r.sex || '-', r.shoe_size ? brShoeSizeLabel(r.shoe_size) : '-', r.updated_at])]
     const csv = csvRows.map((r) => r.join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -123,7 +158,9 @@ export default function AdminPage() {
   const declined = rows.filter((r) => r.confirmed === 'No').length
   const pending = rows.filter((r) => r.confirmed === 'Pending').length
   const sizeRows = summarizeShoeSizes(
-    rows.filter((r) => r.confirmed === 'Yes' && r.shoe_size).map((r) => r.shoe_size!),
+    rows
+      .filter((r) => r.confirmed === 'Yes' && r.shoe_size)
+      .map((r) => ({ shoe_size: r.shoe_size!, is_child: r.is_child, sex: r.sex })),
   )
   const sortedSizes = [...sizeRows].sort((a, b) =>
     compareShoeSizeCounts(a, b, sizeSortCol, sizeSortDir),
@@ -192,6 +229,7 @@ export default function AdminPage() {
           >
             Export CSV
           </button>
+          {sexError && <p className="text-red-500 text-sm">{sexError}</p>}
           {sortedSizes.length > 0 && (
             <div className="space-y-2">
               <h2 className="text-sm font-semibold">Flip-flop size summary (confirmed guests)</h2>
@@ -271,7 +309,7 @@ export default function AdminPage() {
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="border-b">
-                  {(['name', 'phone', 'family', 'confirmed', 'shoe_size', 'updated_at'] as (keyof Row)[]).map((col) => (
+                  {(['name', 'phone', 'family', 'confirmed', 'sex', 'shoe_size', 'updated_at'] as (keyof Row)[]).map((col) => (
                     <th
                       key={col}
                       className="text-left py-2 pr-4 cursor-pointer hover:text-gray-400 select-none whitespace-nowrap"
@@ -286,8 +324,8 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {sortedRows.map((row, i) => (
-                  <tr key={i} className="border-b hover:bg-gray-50">
+                {sortedRows.map((row) => (
+                  <tr key={row.id} className="border-b hover:bg-gray-50">
                     <td className="py-2 pr-4">{row.name}</td>
                     <td className="py-2 pr-4">{row.phone}</td>
                     <td className="py-2 pr-4">{row.family}</td>
@@ -299,6 +337,19 @@ export default function AdminPage() {
                       }>
                         {row.confirmed}
                       </span>
+                    </td>
+                    <td className="py-2 pr-4">
+                      <select
+                        aria-label={`Sex for ${row.name}`}
+                        value={row.sex ?? ''}
+                        disabled={savingSexId === row.id}
+                        onChange={(e) => updateSex(row.id, e.target.value)}
+                        className="border rounded px-2 py-1 bg-white"
+                      >
+                        <option value="">—</option>
+                        <option value="female">Female</option>
+                        <option value="male">Male</option>
+                      </select>
                     </td>
                     <td className="py-2 pr-4">{row.shoe_size ? brShoeSizeLabel(row.shoe_size) : '-'}</td>
                     <td className="py-2">{row.updated_at}</td>

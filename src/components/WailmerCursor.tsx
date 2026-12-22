@@ -1,8 +1,11 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { usePathname } from 'next/navigation'
 
 export default function WailmerCursor() {
+  const pathname = usePathname()
+  const hideOnAdmin = pathname === '/admin' || pathname.startsWith('/admin/')
   const wailmerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const posRef = useRef({ x: -200, y: -200 })
@@ -20,6 +23,8 @@ export default function WailmerCursor() {
   }[]>([])
 
   useEffect(() => {
+    if (hideOnAdmin) return
+
     const LERP_SPEED = 0.08
     const Y_OFFSET = 40
 
@@ -142,7 +147,9 @@ export default function WailmerCursor() {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current)
       if (movingTimerRef.current) clearTimeout(movingTimerRef.current)
     }
-  }, [])
+  }, [hideOnAdmin])
+
+  if (hideOnAdmin) return null
 
   return (
     <>

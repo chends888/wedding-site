@@ -6,9 +6,14 @@ import {
   SIZE_TABLE,
   brShoeSizeLabel,
   compareShoeSizeCounts,
-  shoeSizeBuckets,
+  shoeSizeBucket,
   summarizeShoeSizes,
 } from './shoe-sizes.ts'
+import { isGuestSexInput, parseGuestSex } from './guest-sex.ts'
+
+function guest(shoe_size, { is_child = false, sex = null } = {}) {
+  return { shoe_size, is_child, sex }
+}
 
 test('EU33 is shown as Brazilian size BR 33', () => {
   assert.equal(SIZE_LABELS.EU33, 'BR 33')
@@ -49,48 +54,63 @@ test('values that are not region size codes are left unchanged', () => {
   assert.equal(brShoeSizeLabel('custom'), 'custom')
 })
 
-test('kids size codes, including EU33, count only as child shoes', () => {
-  for (const size of CHILDREN_SIZE_TABLE) {
-    assert.deepEqual(shoeSizeBuckets(size.value), ['child'])
-  }
-  assert.deepEqual(shoeSizeBuckets('EU18'), ['child'])
-  assert.deepEqual(shoeSizeBuckets('EU32'), ['child'])
-  assert.deepEqual(shoeSizeBuckets('EU33'), ['child'])
+test('only female, male, or empty are accepted as recorded sex', () => {
+  assert.equal(parseGuestSex('female'), 'female')
+  assert.equal(parseGuestSex('male'), 'male')
+  assert.equal(parseGuestSex(null), null)
+  assert.equal(parseGuestSex(''), null)
+  assert.equal(parseGuestSex('Female'), null)
+  assert.equal(parseGuestSex('woman'), null)
+  assert.equal(isGuestSexInput(null), true)
+  assert.equal(isGuestSexInput('female'), true)
+  assert.equal(isGuestSexInput('male'), true)
+  assert.equal(isGuestSexInput(''), false)
+  assert.equal(isGuestSexInput('other'), false)
 })
 
-test('adult sizes split from exclusive US W and M markers on the size chart', () => {
-  assert.deepEqual(shoeSizeBuckets('BR33'), ['female'])
-  assert.deepEqual(shoeSizeBuckets('BR35'), [])
-  assert.deepEqual(shoeSizeBuckets('BR37'), [])
-  assert.deepEqual(shoeSizeBuckets('BR39'), [])
-  assert.deepEqual(shoeSizeBuckets('BR41'), [])
-  assert.deepEqual(shoeSizeBuckets('BR43'), ['male'])
-  assert.deepEqual(shoeSizeBuckets('BR45'), ['male'])
+test('child guests stay in Child shoes even when sex is recorded', () => {
+  assert.equal(shoeSizeBucket({ is_child: true, sex: null }), 'child')
+  assert.equal(shoeSizeBucket({ is_child: true, sex: 'female' }), 'child')
+  assert.equal(shoeSizeBucket({ is_child: true, sex: 'male' }), 'child')
 })
 
-test('legacy BR integers follow the adult chart range they belong to', () => {
-  assert.deepEqual(shoeSizeBuckets('BR34'), ['female'])
-  assert.deepEqual(shoeSizeBuckets('BR36'), [])
-  assert.deepEqual(shoeSizeBuckets('BR44'), ['male'])
-  assert.deepEqual(shoeSizeBuckets('BR46'), ['male'])
-  assert.deepEqual(shoeSizeBuckets('custom'), [])
+test('adults count from recorded sex, not from the size chart', () => {
+  assert.equal(shoeSizeBucket({ is_child: false, sex: 'female' }), 'female')
+  assert.equal(shoeSizeBucket({ is_child: false, sex: 'male' }), 'male')
+  assert.equal(shoeSizeBucket({ is_child: false, sex: null }), null)
 })
 
 test('EU33 and BR33 stay separate rows with different buckets', () => {
-  const rows = summarizeShoeSizes(['EU33', 'EU33', 'BR33', 'BR37', 'BR43'])
+  const rows = summarizeShoeSizes([
+    guest('EU33', { is_child: true }),
+    guest('EU33', { is_child: true, sex: 'female' }),
+    guest('BR33', { sex: 'female' }),
+    guest('BR37', { sex: 'male' }),
+    guest('BR43', { sex: 'male' }),
+  ])
   const byCode = Object.fromEntries(rows.map((row) => [row.code, row]))
 
   assert.equal(brShoeSizeLabel('EU33'), 'BR 33')
   assert.equal(brShoeSizeLabel('BR33'), 'BR 33')
   assert.deepEqual(byCode.EU33, { code: 'EU33', child: 2, female: 0, male: 0, total: 2 })
   assert.deepEqual(byCode.BR33, { code: 'BR33', child: 0, female: 1, male: 0, total: 1 })
-  assert.deepEqual(byCode.BR37, { code: 'BR37', child: 0, female: 0, male: 0, total: 1 })
+  assert.deepEqual(byCode.BR37, { code: 'BR37', child: 0, female: 0, male: 1, total: 1 })
   assert.deepEqual(byCode.BR43, { code: 'BR43', child: 0, female: 0, male: 1, total: 1 })
   assert.deepEqual(rows.map((row) => row.code), ['BR33', 'EU33', 'BR37', 'BR43'])
 })
 
-test('overlapping adult sizes stay in Total and in neither Female nor Male', () => {
-  const rows = summarizeShoeSizes(['BR33', 'BR35', 'BR37', 'BR37', 'BR39', 'BR41', 'BR43', 'EU17'])
+test('overlapping adult sizes split by recorded sex', () => {
+  const rows = summarizeShoeSizes([
+    guest('BR33', { sex: 'female' }),
+    guest('BR35', { sex: 'female' }),
+    guest('BR37', { sex: 'male' }),
+    guest('BR37', { sex: 'female' }),
+    guest('BR39', { sex: null }),
+    guest('BR41', { sex: 'male' }),
+    guest('BR43', { sex: 'male' }),
+    guest('EU17', { is_child: true, sex: 'female' }),
+  ])
+  const byCode = Object.fromEntries(rows.map((row) => [row.code, row]))
   const totals = rows.reduce(
     (acc, row) => ({
       child: acc.child + row.child,
@@ -101,22 +121,37 @@ test('overlapping adult sizes stay in Total and in neither Female nor Male', () 
     { child: 0, female: 0, male: 0, total: 0 },
   )
 
-  assert.deepEqual(totals, { child: 1, female: 1, male: 1, total: 8 })
+  assert.deepEqual(byCode.BR35, { code: 'BR35', child: 0, female: 1, male: 0, total: 1 })
+  assert.deepEqual(byCode.BR37, { code: 'BR37', child: 0, female: 1, male: 1, total: 2 })
+  assert.deepEqual(byCode.BR39, { code: 'BR39', child: 0, female: 0, male: 0, total: 1 })
+  assert.deepEqual(byCode.BR33, { code: 'BR33', child: 0, female: 1, male: 0, total: 1 })
+  assert.deepEqual(byCode.EU17, { code: 'EU17', child: 1, female: 0, male: 0, total: 1 })
+  assert.deepEqual(totals, { child: 1, female: 3, male: 3, total: 8 })
   for (const row of rows) {
     const assigned = row.child + row.female + row.male
     assert.ok(assigned <= row.total)
-    assert.ok(row.female === 0 || row.male === 0)
   }
 })
 
+test('a women-only chart size still counts as Male when that sex is recorded', () => {
+  const rows = summarizeShoeSizes([guest('BR33', { sex: 'male' })])
+  assert.deepEqual(rows, [{ code: 'BR33', child: 0, female: 0, male: 1, total: 1 }])
+})
+
 test('size summary columns sort like the other admin columns', () => {
-  const rows = summarizeShoeSizes(['EU17', 'BR33', 'BR37', 'BR37', 'BR43'])
+  const rows = summarizeShoeSizes([
+    guest('EU17', { is_child: true }),
+    guest('BR33', { sex: 'female' }),
+    guest('BR37', { sex: 'female' }),
+    guest('BR37', { sex: 'male' }),
+    guest('BR43', { sex: 'male' }),
+  ])
 
   const byMaleDesc = [...rows].sort((a, b) => compareShoeSizeCounts(a, b, 'male', 'desc'))
-  assert.deepEqual(byMaleDesc.map((row) => row.code), ['BR43', 'EU17', 'BR33', 'BR37'])
+  assert.deepEqual(byMaleDesc.map((row) => row.code), ['BR37', 'BR43', 'EU17', 'BR33'])
 
   const byFemaleAsc = [...rows].sort((a, b) => compareShoeSizeCounts(a, b, 'female', 'asc'))
-  assert.deepEqual(byFemaleAsc.map((row) => row.code), ['EU17', 'BR37', 'BR43', 'BR33'])
+  assert.deepEqual(byFemaleAsc.map((row) => row.code), ['EU17', 'BR43', 'BR33', 'BR37'])
 
   const byTotalDesc = [...rows].sort((a, b) => compareShoeSizeCounts(a, b, 'total', 'desc'))
   assert.deepEqual(byTotalDesc.map((row) => row.code), ['BR37', 'EU17', 'BR33', 'BR43'])
